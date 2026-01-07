@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CA ANG Bullet Forge</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & Babel for in-browser JSX transpilation -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Playfair+Display:ital,wght@0,700;1,700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .font-serif { font-family: 'Playfair Display', serif; }
+        
+        @keyframes pulse-border {
+            0% { border-color: rgba(255, 215, 0, 0.4); }
+            50% { border-color: rgba(255, 215, 0, 1); }
+            100% { border-color: rgba(255, 215, 0, 0.4); }
+        }
+        .animate-pulse-gold {
+            animation: pulse-border 2s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        const MPA_CATEGORIES = [
+            { id: 'executing_mission', name: 'Executing the Mission', description: 'Effectively use knowledge, initiative, and adaptability to produce timely, high quality/quantity results.' },
+            { id: 'leading_people', name: 'Leading People', description: 'Foster cohesive teams, effectively communicate, and use emotional intelligence to take care of people.' },
+            { id: 'managing_resources', name: 'Managing Resources', description: 'Manage assigned resources effectively and take responsibility for actions/behaviors.' },
+            { id: 'improving_unit', name: 'Improving the Unit', description: 'Demonstrate critical thinking and foster innovation to find creative solutions.' }
+        ];
+
+        const ALQ_CATEGORIES = [
+            { id: 'job_proficiency', mpaId: 'executing_mission', name: 'Job Proficiency', definition: 'Demonstrates knowledge and professional skill.' },
+            { id: 'initiative', mpaId: 'executing_mission', name: 'Initiative', definition: 'Assesses and takes independent action to complete tasks.' },
+            { id: 'adaptability', mpaId: 'executing_mission', name: 'Adaptability', definition: 'Adjusts to changing conditions and requirements.' },
+            { id: 'teamwork', mpaId: 'leading_people', name: 'Inclusion & Teamwork', definition: 'Collaborates and fosters a healthy unit culture.' },
+            { id: 'emotional_intelligence', mpaId: 'leading_people', name: 'Emotional Intelligence', definition: 'Self-awareness and managing relationships.' },
+            { id: 'communication', mpaId: 'leading_people', name: 'Communication', definition: 'Articulates information clearly and concisely.' },
+            { id: 'stewardship', mpaId: 'managing_resources', name: 'Stewardship', definition: 'Manages resources, assets, and personnel effectively.' },
+            { id: 'accountability', mpaId: 'managing_resources', name: 'Accountability', definition: 'Takes responsibility for actions and results.' },
+            { id: 'decision_making', mpaId: 'improving_unit', name: 'Decision Making', definition: 'Develops sound conclusions based on info.' },
+            { id: 'innovation', mpaId: 'improving_unit', name: 'Innovation', definition: 'Thinks creatively to solve complex problems.' }
+        ];
+
+        const PROFICIENCY_LEVELS = [
+            { id: 'developing', name: 'Developing', description: 'Requires prompting to consistently demonstrate.' },
+            { id: 'proficient', name: 'Proficient', description: 'Demonstrates quality consistently; forms part of character.' },
+            { id: 'highly_proficient', name: 'Highly Proficient', description: 'Consistently illustrates; influences others development.' },
+            { id: 'exceptionally_skilled', name: 'Exceptionally Skilled', description: 'Proactively influences others growth at organizational scale.' }
+        ];
+
+        const Icon = ({ name, className = "w-5 h-5" }) => {
+            const iconRef = React.useRef(null);
+            useEffect(() => {
+                if (window.lucide && iconRef.current) {
+                    window.lucide.createIcons({
+                        attrs: { class: className },
+                        nameAttr: 'data-lucide',
+                        icons: { [name]: window.lucide.icons[name] }
+                    });
+                }
+            }, [name, className]);
+            return <i ref={iconRef} data-lucide={name} className={className}></i>;
+        };
+
+        const App = () => {
+            const [userInput, setUserInput] = useState('');
+            const [selectedMPA, setSelectedMPA] = useState(MPA_CATEGORIES[0].id);
+            const [selectedALQ, setSelectedALQ] = useState(ALQ_CATEGORIES.find(a => a.mpaId === MPA_CATEGORIES[0].id).id);
+            const [selectedProficiency, setSelectedProficiency] = useState('proficient');
+            const [evalType, setEvalType] = useState('EPB');
+            const [generatedBullet, setGeneratedBullet] = useState('');
+            const [isLoading, setIsLoading] = useState(false);
+            const [copySuccess, setCopySuccess] = useState(false);
+            const [error, setError] = useState(null);
+            const [showTokenInput, setShowTokenInput] = useState(false);
+            const [apiKey, setApiKey] = useState("");
+
+            const filteredALQs = useMemo(() => 
+                ALQ_CATEGORIES.filter(alq => alq.mpaId === selectedMPA),
+            [selectedMPA]);
+
+            useEffect(() => {
+                if (!filteredALQs.find(a => a.id === selectedALQ)) {
+                    setSelectedALQ(filteredALQs[0].id);
+                }
+            }, [selectedMPA, filteredALQs]);
+
+            const API_URL = "https://api.niprgpt.mil/v1/chat/completions";
+
+            const generateBulletStatement = async () => {
+                if (!userInput.trim()) return;
+                if (!apiKey) {
+                    setError("API Token Missing: Please click 'ENTER API TOKEN' at the top.");
+                    setShowTokenInput(true);
+                    return;
+                }
+
+                setIsLoading(true);
+                setError(null);
+                setGeneratedBullet('');
+
+                const mpa = MPA_CATEGORIES.find(m => m.id === selectedMPA);
+                const alq = ALQ_CATEGORIES.find(a => a.id === selectedALQ);
+                const prof = PROFICIENCY_LEVELS.find(p => p.id === selectedProficiency);
+
+                const systemPrompt = `You are a USAF ALQ Narrative Subject Matter Expert. 
+                Your task is to generate exactly ONE high-impact Narrative Performance Statement based on user input.
+                
+                OUTPUT RESTRICTION: 
+                - Respond ONLY with the final statement text. 
+                - Do NOT include introductory remarks ("Okay, here is your statement").
+                - Do NOT provide multiple options or numbered lists.
+                - Do NOT include bold formatting or conversational fluff.
+                
+                RULES FOR THE STATEMENT:
+                1. Standalone Sentence: Must be a single standalone sentence.
+                2. Verb: Start with a strong action verb.
+                3. Tense: Write in past tense.
+                4. Tone: Plain language, avoid fluff, no uncommon acronyms.
+                5. Structure: Action and Impact/Results (use transition words like "by" and "which").
+                6. Focus: Target MPA: "${mpa.name}" and ALQ: "${alq.name}".
+                7. Proficiency Level: "${prof.name}" (${prof.description}).
+                8. Constraints: MAX 175 characters. Aim for the 150-175 range.
+                
+                Input to process: "${userInput}"
+                Evaluation Type: ${evalType}`;
+
+                try {
+                    const response = await fetch(API_URL, {
+                        method: 'POST',
+                        headers: { 
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${apiKey.trim()}`
+                        },
+                        body: JSON.stringify({
+                            model: "Gemini 2.0 Flash",
+                            messages: [{ role: "user", content: systemPrompt }],
+                            temperature: 0.7
+                        })
+                    });
+
+                    if (!response.ok) {
+                        const errData = await response.json().catch(() => ({}));
+                        throw new Error(errData.error?.message || `Status ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    const text = data.choices?.[0]?.message?.content;
+                    
+                    if (text) {
+                        // Final cleanup just in case AI adds numbers or "1. "
+                        const cleanedText = text.trim()
+                            .replace(/^\d+\.\s*/, '') // Remove leading numbers
+                            .replace(/^["']|["']$/g, ''); // Remove wrapping quotes
+                        setGeneratedBullet(cleanedText);
+                    } else {
+                        throw new Error('Empty response from API.');
+                    }
+                } catch (err) {
+                    setError(err.name === 'TypeError' ? "Network Error: Check NIPR/VPN status." : err.message);
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            const handleCopy = () => {
+                const tempInput = document.createElement("textarea");
+                tempInput.value = generatedBullet;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand("copy");
+                document.body.removeChild(tempInput);
+                setCopySuccess(true);
+                setTimeout(() => setCopySuccess(false), 2000);
+            };
+
+            const getCharCountColor = (count) => {
+                if (count > 175) return 'text-red-500 font-bold';
+                if (count >= 150) return 'text-green-600 font-bold';
+                return 'text-amber-500 font-bold';
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col">
+                    <header className="bg-[#003087] text-white p-6 shadow-lg border-b-4 border-[#FFD700] sticky top-0 z-50">
+                        <div className="max-w-6xl mx-auto flex items-center justify-between">
+                            <div className="flex items-center gap-4">
+                                <div className="bg-white p-2 rounded-lg shadow-inner">
+                                    <Icon name="shield" className="w-8 h-8 text-[#003087]" />
+                                </div>
+                                <div>
+                                    <h1 className="text-2xl font-black uppercase tracking-tight">Bullet Forge</h1>
+                                    <p className="text-[10px] font-bold tracking-[0.2em] mt-1 opacity-80 flex items-center gap-1">
+                                        <Icon name="globe" className="w-3 h-3" /> SME ALQ NARRATIVE GENERATOR
+                                    </p>
+                                </div>
+                            </div>
+                            <button 
+                                onClick={() => setShowTokenInput(!showTokenInput)}
+                                className={`px-4 py-2 rounded-lg text-xs font-black border transition-all flex items-center gap-2 ${
+                                    apiKey ? 'border-green-400 text-green-400 bg-green-400/10' : 'border-amber-400 text-amber-400 bg-amber-400/10 animate-pulse-gold'
+                                }`}
+                            >
+                                <Icon name="key" className="w-3 h-3" />
+                                {apiKey ? 'TOKEN ACTIVE' : 'ENTER API TOKEN'}
+                            </button>
+                        </div>
+                    </header>
+
+                    <main className="max-w-6xl mx-auto p-4 md:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 flex-1">
+                        <div className="lg:col-span-7 space-y-6">
+                            <section className="bg-white rounded-2xl shadow-xl border border-slate-200 p-6">
+                                {showTokenInput && (
+                                    <div className="mb-6 p-4 bg-slate-900 rounded-xl text-white space-y-3 shadow-inner">
+                                        <div className="flex justify-between items-center">
+                                            <label className="text-[10px] font-black uppercase tracking-widest text-blue-400">NIPRGPT Bearer Token</label>
+                                            <button onClick={() => setShowTokenInput(false)} className="text-[10px] text-slate-400 hover:text-white font-bold underline">CLOSE</button>
+                                        </div>
+                                        <input 
+                                            type="password"
+                                            value={apiKey}
+                                            onChange={(e) => setApiKey(e.target.value)}
+                                            placeholder="Paste NIPR token..."
+                                            className="w-full bg-white/10 border border-white/20 rounded-lg p-3 text-sm font-mono outline-none focus:border-blue-500"
+                                        />
+                                    </div>
+                                )}
+
+                                <div className="grid grid-cols-2 gap-4 mb-8">
+                                    <button onClick={() => setEvalType('EPB')} className={`p-4 rounded-xl border-2 font-black text-sm flex items-center justify-center gap-3 transition-all ${evalType === 'EPB' ? 'border-[#003087] bg-blue-50 text-[#003087]' : 'border-slate-100 text-slate-400 hover:bg-slate-50'}`}>
+                                        <Icon name="user" className="w-5 h-5" /> EPB (ENLISTED)
+                                    </button>
+                                    <button onClick={() => setEvalType('OPB')} className={`p-4 rounded-xl border-2 font-black text-sm flex items-center justify-center gap-3 transition-all ${evalType === 'OPB' ? 'border-[#003087] bg-blue-50 text-[#003087]' : 'border-slate-100 text-slate-400 hover:bg-slate-50'}`}>
+                                        <Icon name="shield" className="w-5 h-5" /> OPB (OFFICER)
+                                    </button>
+                                </div>
+
+                                <div className="space-y-6">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block">1. Major Performance Area (MPA)</label>
+                                            <select 
+                                                value={selectedMPA} 
+                                                onChange={(e) => setSelectedMPA(e.target.value)}
+                                                className="w-full p-4 rounded-xl border-2 border-slate-100 bg-slate-50 font-bold text-slate-700 focus:border-[#003087] outline-none"
+                                            >
+                                                {MPA_CATEGORIES.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block">2. Leadership Quality (ALQ)</label>
+                                            <select 
+                                                value={selectedALQ} 
+                                                onChange={(e) => setSelectedALQ(e.target.value)}
+                                                className="w-full p-4 rounded-xl border-2 border-slate-100 bg-slate-50 font-bold text-slate-700 focus:border-[#003087] outline-none"
+                                            >
+                                                {filteredALQs.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block">3. Performance Proficiency Level</label>
+                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                            {PROFICIENCY_LEVELS.map(p => (
+                                                <button 
+                                                    key={p.id}
+                                                    onClick={() => setSelectedProficiency(p.id)}
+                                                    className={`p-3 rounded-lg border text-[10px] font-bold uppercase transition-all ${
+                                                        selectedProficiency === p.id ? 'bg-[#003087] text-white border-[#003087]' : 'bg-white text-slate-500 border-slate-100'
+                                                    }`}
+                                                >
+                                                    {p.name}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2 block">4. Accomplishment Details</label>
+                                        <textarea 
+                                            value={userInput}
+                                            onChange={(e) => setUserInput(e.target.value)}
+                                            placeholder="Ex: Partnered with Mass Virtual to create VR modules... aced 12 RFQ forms... $14.4M budget secured..."
+                                            className="w-full h-40 p-5 rounded-2xl border-2 border-slate-100 bg-slate-50 focus:border-[#003087] outline-none resize-none font-medium transition-all shadow-inner"
+                                        />
+                                    </div>
+                                </div>
+
+                                <button 
+                                    onClick={generateBulletStatement}
+                                    disabled={isLoading || !userInput}
+                                    className={`w-full mt-8 py-5 rounded-2xl font-black text-white flex items-center justify-center gap-3 transition-all uppercase tracking-[0.2em] shadow-xl ${
+                                        isLoading || !userInput ? 'bg-slate-200 cursor-not-allowed text-slate-400' : 'bg-[#003087] hover:bg-[#002566]'
+                                    }`}
+                                >
+                                    {isLoading ? (
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-5 h-5 border-3 border-white/30 border-t-white rounded-full animate-spin"></div>
+                                            <span>Analyzing...</span>
+                                        </div>
+                                    ) : (
+                                        <><Icon name="sparkles" className="w-5 h-5" /> Forge Narrative</>
+                                    )}
+                                </button>
+                            </section>
+                        </div>
+
+                        <div className="lg:col-span-5 space-y-6">
+                            <section className="bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col h-full min-h-[450px]">
+                                <div className="flex justify-between items-center mb-6 border-b pb-4">
+                                    <h2 className="text-lg font-black uppercase tracking-tight flex items-center gap-2">
+                                        <Icon name="layout" className="text-[#003087]" /> SME Output
+                                    </h2>
+                                    {generatedBullet && (
+                                        <button onClick={handleCopy} className="text-[10px] font-black bg-green-50 text-green-700 px-4 py-2 rounded-lg border border-green-200 hover:bg-green-100 flex items-center gap-2">
+                                            <Icon name={copySuccess ? "check-circle" : "copy"} className="w-3 h-3" />
+                                            {copySuccess ? 'COPIED' : 'COPY'}
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className={`flex-1 flex flex-col items-center justify-center p-8 rounded-2xl border-2 border-dashed transition-all relative ${
+                                    generatedBullet ? 'bg-blue-50/20 border-blue-200' : 'border-slate-100'
+                                }`}>
+                                    {isLoading ? (
+                                        <div className="text-center space-y-4">
+                                            <div className="w-12 h-12 border-4 border-blue-100 border-t-[#003087] rounded-full animate-spin mx-auto"></div>
+                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em]">Constructing Narrative...</p>
+                                        </div>
+                                    ) : generatedBullet ? (
+                                        <div className="relative w-full">
+                                            <div className="absolute -top-6 -left-4 text-6xl text-blue-100 font-serif opacity-50">“</div>
+                                            <p className="text-slate-800 text-xl font-serif italic leading-relaxed px-2 relative z-10 text-center">
+                                                {generatedBullet}
+                                            </p>
+                                            <div className="absolute -bottom-10 -right-4 text-6xl text-blue-100 font-serif opacity-50">”</div>
+                                        </div>
+                                    ) : error ? (
+                                        <div className="text-red-500 text-center p-4 bg-red-50 rounded-xl border border-red-100 space-y-3">
+                                            <Icon name="alert-triangle" className="mx-auto mb-2 text-red-400 w-10 h-10" />
+                                            <p className="text-xs font-black uppercase tracking-tight leading-tight">{error}</p>
+                                        </div>
+                                    ) : (
+                                        <div className="text-slate-300 text-center space-y-4">
+                                            <Icon name="zap" className="mx-auto opacity-20 w-14 h-14" />
+                                            <p className="text-[10px] font-black uppercase tracking-[0.2em]">Awaiting Transmission</p>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {generatedBullet && (
+                                    <div className="mt-6 flex justify-between items-center text-[10px] font-black uppercase tracking-widest bg-slate-50 p-3 rounded-lg border border-slate-100">
+                                        <span className="text-slate-400">Length: <span className={getCharCountColor(generatedBullet.length)}>{generatedBullet.length}</span> / 175</span>
+                                        <span className="text-[#003087]">ALQ: {ALQ_CATEGORIES.find(a => a.id === selectedALQ).name}</span>
+                                    </div>
+                                )}
+
+                                <div className="mt-6 pt-4 border-t border-slate-100 space-y-2">
+                                    <div className="flex items-center justify-between text-[8px] font-black uppercase tracking-widest">
+                                        <span className="text-slate-400">MPA Focus</span>
+                                        <span className="text-[#003087]">{MPA_CATEGORIES.find(m => m.id === selectedMPA).name}</span>
+                                    </div>
+                                    <p className="text-[8px] text-slate-400 uppercase font-bold italic leading-tight">
+                                        {MPA_CATEGORIES.find(m => m.id === selectedMPA).description}
+                                    </p>
+                                </div>
+                            </section>
+                        </div>
+                    </main>
+
+                    <footer className="py-8 border-t bg-white">
+                        <div className="max-w-6xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
+                            <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 bg-[#003087] rounded flex items-center justify-center text-white font-black text-xs shadow-md">CA</div>
+                                <div className="text-left">
+                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">California Air National Guard</p>
+                                    <p className="text-[10px] font-bold text-slate-600 mt-1 leading-none uppercase">ALQ Narrative Specialist Hub</p>
+                                </div>
+                            </div>
+                            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest text-center">Plain language compliant. Standalone sentence mandated. Max 175 characters.</p>
+                        </div>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
